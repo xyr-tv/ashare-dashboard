@@ -27,6 +27,8 @@ box-shadow:0 0 40px rgba(0,0,0,.12);padding-bottom:calc(62px + var(--safe-b))}
 .idx-name{font-size:12px;color:var(--ink2)}
 .idx-val{font-size:16px;font-weight:700;margin-top:3px;font-variant-numeric:tabular-nums}
 .idx-pct{font-size:12px;font-weight:600;font-variant-numeric:tabular-nums}
+.idx-val .u{font-size:12px;font-weight:600;color:var(--ink2);margin-left:2px}
+.idx-sub{font-size:11px;color:var(--ink3);margin-top:2px}
 .up{color:var(--red)}.down{color:var(--green)}.flat{color:var(--ink2)}
 .controls{padding:4px 18px 8px;position:sticky;top:0;background:linear-gradient(var(--bg) 82%,transparent);z-index:20}
 .search-row{display:flex;gap:9px}
@@ -167,12 +169,6 @@ background:var(--card);border-radius:20px 20px 0 0;padding:10px 18px calc(20px +
 .f-chip{border:1.5px solid var(--line);background:var(--bg);font-size:13px;font-weight:600;padding:8px 15px;border-radius:20px;cursor:pointer}
 .f-chip.active{border-color:var(--blue);background:#E8F1FF;color:var(--blue)}
 .sheet-actions{display:flex;gap:11px}
-.f-range{display:flex;align-items:center;gap:6px;margin-top:10px}
-.f-range-t{font-size:12px;color:var(--ink3)}
-.f-range-s{font-size:12px;color:var(--ink3)}
-.f-range input{flex:1;min-width:0;height:36px;border:1px solid var(--line);border-radius:10px;
-  background:var(--bg);padding:0 10px;font-size:14px;text-align:center;color:var(--ink)}
-.f-range input::placeholder{color:#C7C7CC}
 .btn-reset{flex:0 0 104px;border:0;border-radius:13px;background:var(--bg);font-size:15px;font-weight:700;padding:13px}
 .btn-apply{flex:1;border:0;border-radius:13px;background:var(--blue);color:#fff;font-size:15px;font-weight:700;padding:13px}
 </style>
@@ -201,7 +197,6 @@ background:var(--card);border-radius:20px 20px 0 0;padding:10px 18px calc(20px +
         <button class="pill" data-sort="avgdiv">5年均息</button>
         <button class="pill" data-sort="pe">PE低→高</button>
         <button class="pill" data-sort="npg">5年利润增速</button>
-        <button class="pill" data-sort="mcap">市值</button>
       </div>
     </div>
     <div class="list">
@@ -253,20 +248,10 @@ background:var(--card);border-radius:20px 20px 0 0;padding:10px 18px calc(20px +
   <div class="sheet" id="filter-sheet">
     <div class="sheet-handle"></div>
     <div class="sheet-title">筛选</div>
-    <div class="f-group"><div class="f-label">5年平均股息率（%，现价口径，需已回填）</div>
-      <div class="f-chips" id="f-div"></div>
-      <div class="f-range"><span class="f-range-t">自定义</span>
-        <input id="f-div-min" type="number" inputmode="decimal" step="0.1" placeholder="最小">
-        <span class="f-range-s">~</span>
-        <input id="f-div-max" type="number" inputmode="decimal" step="0.1" placeholder="最大">
-        <span class="f-range-t">%</span></div></div>
+    <div class="f-group"><div class="f-label">5年平均股息率（现价口径，需已回填）</div>
+      <div class="f-chips" id="f-div"></div></div>
     <div class="f-group"><div class="f-label">市盈率 PE（亏损股不入选）</div>
-      <div class="f-chips" id="f-pe"></div>
-      <div class="f-range"><span class="f-range-t">自定义</span>
-        <input id="f-pe-min" type="number" inputmode="decimal" step="1" placeholder="最小">
-        <span class="f-range-s">~</span>
-        <input id="f-pe-max" type="number" inputmode="decimal" step="1" placeholder="最大">
-        <span class="f-range-t">倍</span></div></div>
+      <div class="f-chips" id="f-pe"></div></div>
     <div class="sheet-actions">
       <button class="btn-reset" id="f-reset">重置</button>
       <button class="btn-apply" id="f-apply">查看结果</button>

@@ -182,8 +182,13 @@ def build_index_records(basic_rows, deep_map):
         }
         if deep:
             rec.update({k: deep.get(k) for k in
-                        ("div_yield_ttm", "avg_div_yield_5y", "avg_np_growth5",
+                        ("div_yield_ttm", "avg_div_yield_5y",
                          "cagr5", "div5y_total_yi")})
+            # 五年利润增速一律按逐年同比的中位数现算：
+            # 老库里的 avg_np_growth5 可能是均值口径，切中位数后不必重抓全体深度数据
+            med, mean = fetchers.np_growth_stats(deep.get("yoy"))
+            rec["avg_np_growth5"] = med if med is not None else deep.get("avg_np_growth5")
+            rec["np_growth5_mean"] = mean if mean is not None else deep.get("np_growth5_mean")
             rec["deep"] = True
             rec["detail_updated_at"] = deep.get("updated_at")
         records.append(rec)

@@ -112,6 +112,21 @@ def turnover_card(raw):
 
 
 # ---------------- 深度数据 ----------------
+def np_growth_stats(yoy: dict):
+    """2021–2025 各年同比 → (中位数, 均值)。中位数对单年异常更稳健。"""
+    ys = []
+    for y in YEARS:
+        v = (yoy or {}).get(y)
+        if v is not None:
+            ys.append(float(v))
+    if not ys:
+        return None, None
+    ys.sort()
+    n = len(ys)
+    med = ys[n // 2] if n % 2 else (ys[n // 2 - 1] + ys[n // 2]) / 2
+    return round(med, 2), round(sum(ys) / n, 2)
+
+
 def _f(x):
     try:
         if x is None or (isinstance(x, float) and pd.isna(x)):
@@ -130,7 +145,8 @@ def _profit(code):
         return hit.iloc[0] if not hit.empty else None
 
     np_r, yoy_r = row("归母净利润"), row("归属母公司净利润增长率")
-    res = {"np_yi": {}, "yoy": {}, "cagr5": None, "avg_np_growth5": None}
+    res = {"np_yi": {}, "yoy": {}, "cagr5": None, "avg_np_growth5": None,
+           "np_growth5_mean": None}
     np2020 = None
     if np_r is not None:
         for y, col in YEAR_COLS.items():
@@ -147,10 +163,10 @@ def _profit(code):
     end, start = res["np_yi"].get("2025"), np2020
     if end and start and start > 0 and end > 0:
         res["cagr5"] = round(((end / start) ** 0.2 - 1) * 100, 2)
-    # 五年平均利润增长率：2021–2025 各年同比的算术平均（简单平均，逐年等权）
-    ys = [v for v in (res["yoy"].get(y) for y in YEARS) if v is not None]
-    if ys:
-        res["avg_np_growth5"] = round(sum(ys) / len(ys), 2)
+    # 五年利润增速：2021–2025 各年同比的中位数（均值为对照，仅留档）
+    med, avg = np_growth_stats(res["yoy"])
+    res["avg_np_growth5"] = med
+    res["np_growth5_mean"] = avg
     return res
 
 
@@ -283,7 +299,7 @@ def fetch_detail(code, price=None, mcap_yi=None):
     if price is None:
         price = _latest_price(code)
     result = {"pe_ttm": None, "np_yi": {}, "yoy": {}, "cagr5": None,
-              "avg_np_growth5": None,
+              "avg_np_growth5": None, "np_growth5_mean": None,
               "div_yield": None, "dps_ttm": None, "div_events": [],
               "dividends_5y": [], "dps_5y_total": None, "div_by_year": {},
               "avg_div_yield_5y": None, "avg_div_yield_5y_ye": None,

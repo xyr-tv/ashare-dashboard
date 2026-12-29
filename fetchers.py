@@ -79,8 +79,7 @@ def fetch_all_basic(page_size=100, sleep=0.25, max_pages=120):
 
 
 def fetch_indexes():
-    idx = {"sh000300": "沪深300", "sh000922": "中证红利",
-           "sh000016": "上证50", "sz399006": "创业板指"}
+    idx = {"sh000001": "上证指数"}
     try:
         r = requests.get("https://qt.gtimg.cn/q=" + ",".join(idx), timeout=10)
         r.encoding = "gbk"
@@ -96,6 +95,20 @@ def fetch_indexes():
         return out
     except Exception:
         return []
+
+
+def turnover_card(raw):
+    """由全市场快照汇总 A股（沪深京）成交额，返回首页指数条用的卡片。"""
+    amt = 0.0
+    for r in raw or []:
+        try:
+            amt += float(r.get("amount") or 0)
+        except (TypeError, ValueError):
+            pass
+    if amt <= 0:
+        return None
+    return {"code": "amount", "name": "A股成交额",
+            "value_yi": round(amt / 1e8, 1), "pct": None}
 
 
 # ---------------- 深度数据 ----------------

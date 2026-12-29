@@ -267,6 +267,9 @@ def update_online(args):
         indexes = fetchers.fetch_indexes()
     except Exception:
         pass
+    tv = fetchers.turnover_card(raw)
+    if tv:
+        indexes = indexes + [tv]
 
     stocks = build_index_records(raw, deep_cache)
     index_obj = {

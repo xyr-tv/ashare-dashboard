@@ -1,1 +1,70 @@
+name: daily-market-update
 
+# 北京时间周一至周五 17:40 = UTC 09:40
+# 注意：GitHub 定时任务在高峰期可能延迟数分钟到数十分钟，属平台行为。
+on:
+  schedule:
+    - cron: "40 9 * * 1-5"
+  workflow_dispatch:
+    inputs:
+      detail_limit:
+        description: "本次批量回填深度数据的股票数量（按市值优先+最久未更新）"
+        required: false
+        default: "120"
+      codes:
+        description: "只更新指定股票，逗号分隔，如 601398,600519（填写后忽略数量）"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+concurrency:
+  group: daily-update
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: 检出仓库
+        uses: actions/checkout@v4
+
+      - name: 安装 Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: 安装依赖
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: 抓取并生成静态数据
+        env:
+          CODES: ${{ github.event.inputs.codes }}
+          LIMIT: ${{ github.event.inputs.detail_limit || '120' }}
+        run: |
+          set -e
+          if [ -n "$CODES" ]; then
+            echo "手动指定股票: $CODES"
+            python update_static.py --codes "$CODES"
+          else
+            echo "批量深度数量: $LIMIT"
+            python update_static.py --detail-limit "$LIMIT"
+          fi
+
+      - name: 提交更新到仓库
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/data
+          if git diff --staged --quiet; then
+            echo "数据无变化，跳过提交。"
+          else
+            git commit -m "chore(data): auto update $(date -u +%Y-%m-%d)"
+            git push
+            echo "已推送，GitHub Pages 将自动重新部署。"
+          fi

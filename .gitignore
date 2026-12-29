@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+.venv/
+venv/
+*.log
+.DS_Store
+# 注意：docs/data 需要提交，作为静态站点数据与增量更新状态，勿忽略。

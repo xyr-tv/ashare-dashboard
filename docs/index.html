@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#F2F2F7">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%93%88%3C/text%3E%3C/svg%3E">
+<title>A股估值看板 · 全市场</title>
+<style>
+:root{--bg:#F2F2F7;--card:#FFF;--ink:#1C1C1E;--ink2:#6E6E73;--ink3:#AEAEB2;--line:#E5E5EA;
+--blue:#0A84FF;--red:#E5484D;--green:#1FA463;--gold:#C27E1A;--warn-bg:#FFF7E8;--warn-line:#F0D9A8;--warn-ink:#8A5A12;
+--radius:16px;--shadow:0 1px 3px rgba(0,0,0,.05),0 4px 14px rgba(0,0,0,.04);
+--safe-b:env(safe-area-inset-bottom,0px);--safe-t:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;margin:0;padding:0}
+body{font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Helvetica Neue","Microsoft YaHei",sans-serif;
+background:#DCDCE1;color:var(--ink);font-size:15px;line-height:1.45;-webkit-font-smoothing:antialiased}
+.phone{max-width:480px;margin:0 auto;background:var(--bg);min-height:100vh;position:relative;
+box-shadow:0 0 40px rgba(0,0,0,.12);padding-bottom:calc(62px + var(--safe-b))}
+.app-header{padding:calc(18px + var(--safe-t)) 18px 10px}
+.app-title{font-size:27px;font-weight:800}
+.app-sub{margin-top:5px;font-size:12.5px;color:var(--ink2);display:flex;gap:7px;flex-wrap:wrap;align-items:center}
+.badge{background:#E8F1FF;color:var(--blue);font-size:11px;font-weight:600;padding:2.5px 8px;border-radius:20px}
+.idx-scroll{display:flex;gap:10px;overflow-x:auto;padding:6px 18px 12px;scrollbar-width:none}
+.idx-scroll::-webkit-scrollbar{display:none}
+.idx-card{flex:0 0 auto;background:var(--card);border-radius:13px;padding:10px 14px;min-width:104px;box-shadow:var(--shadow)}
+.idx-name{font-size:12px;color:var(--ink2)}
+.idx-val{font-size:16px;font-weight:700;margin-top:3px;font-variant-numeric:tabular-nums}
+.idx-pct{font-size:12px;font-weight:600;font-variant-numeric:tabular-nums}
+.up{color:var(--red)}.down{color:var(--green)}.flat{color:var(--ink2)}
+.controls{padding:4px 18px 8px;position:sticky;top:0;background:linear-gradient(var(--bg) 82%,transparent);z-index:20}
+.search-row{display:flex;gap:9px}
+.search-box{flex:1;display:flex;align-items:center;gap:8px;background:var(--card);border-radius:12px;padding:9px 12px;box-shadow:var(--shadow);min-width:0}
+.search-box input{border:0;outline:0;background:transparent;font-size:15px;width:100%}
+.filter-btn{position:relative;width:40px;border:0;border-radius:12px;background:var(--card);box-shadow:var(--shadow);color:var(--ink2);display:flex;align-items:center;justify-content:center}
+.filter-btn.active{background:var(--blue);color:#fff}
+.f-badge{position:absolute;top:-5px;right:-5px;min-width:17px;height:17px;padding:0 4px;border-radius:9px;background:var(--red);color:#fff;font-size:10px;font-weight:800;display:none;align-items:center;justify-content:center;border:1.5px solid var(--bg)}
+.filter-btn.has .f-badge{display:flex}
+.sort-row{display:flex;gap:8px;overflow-x:auto;margin-top:10px;scrollbar-width:none}
+.sort-row::-webkit-scrollbar{display:none}
+.pill{flex:0 0 auto;border:1px solid var(--line);background:var(--card);color:var(--ink2);font-size:12.5px;font-weight:600;padding:6px 13px;border-radius:20px;cursor:pointer}
+.pill.active{background:var(--ink);color:#fff;border-color:var(--ink)}
+.list{padding:4px 14px 16px}
+.result-meta{font-size:11.5px;color:var(--ink3);padding:2px 6px 8px}
+.stock-card{display:flex;align-items:center;gap:10px;background:var(--card);border-radius:var(--radius);padding:13px 14px;margin-bottom:9px;box-shadow:var(--shadow);cursor:pointer}
+.stock-card:active{transform:scale(.985)}
+.stock-main{flex:1;min-width:0}
+.stock-name{font-size:15.5px;font-weight:700;display:flex;gap:6px;align-items:center}
+.stock-code{font-size:11.5px;color:var(--ink3);margin-top:1px;font-variant-numeric:tabular-nums}
+.stock-metrics{display:flex;margin-top:9px}
+.metric{flex:1;min-width:0}
+.metric .k{font-size:10.5px;color:var(--ink3);white-space:nowrap}
+.metric .v{font-size:14px;font-weight:700;margin-top:2px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.metric .v.gold{color:var(--gold)}
+.metric .sub2{font-size:10px;color:var(--ink3);margin-top:1px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.stock-right{display:flex;flex-direction:column;align-items:flex-end;gap:8px;flex:0 0 auto}
+.stock-price{font-size:15px;font-weight:700;font-variant-numeric:tabular-nums}
+.stock-pct{font-size:11.5px;font-weight:600;font-variant-numeric:tabular-nums}
+.fav-btn{background:none;border:0;font-size:19px;color:var(--ink3);padding:2px}
+.fav-btn.on{color:#F5B400}
+.load-more{width:100%;border:0;background:var(--card);color:var(--blue);font-weight:700;font-size:14px;
+padding:13px;border-radius:13px;box-shadow:var(--shadow);cursor:pointer;margin:4px 0 10px}
+.empty{text-align:center;padding:54px 30px;color:var(--ink2)}
+.empty .big{font-size:34px;margin-bottom:10px}
+.empty h3{font-size:16px;color:var(--ink);margin-bottom:6px}
+.empty p{font-size:13px;line-height:1.6}
+.tabbar{position:fixed;bottom:0;left:50%;transform:translateX(-50%);width:100%;max-width:480px;
+background:rgba(255,255,255,.92);backdrop-filter:blur(18px);border-top:1px solid var(--line);display:flex;z-index:30;padding-bottom:var(--safe-b)}
+.tab{flex:1;background:none;border:0;padding:8px 0 7px;color:var(--ink3);display:flex;flex-direction:column;align-items:center;gap:3px;font-size:10.5px;font-weight:600}
+.tab.active{color:var(--blue)}
+.tab svg{width:23px;height:23px}
+.detail{position:fixed;inset:0;margin:auto;transform:translateX(100%);width:100%;max-width:480px;height:100dvh;
+background:var(--bg);z-index:60;transition:transform .28s cubic-bezier(.32,.72,0,1);overflow-y:auto;overflow-x:hidden;padding-bottom:30px}
+.detail.open{transform:translateX(0)}
+.d-nav{position:sticky;top:0;display:flex;justify-content:space-between;align-items:center;padding:calc(12px + var(--safe-t)) 14px 10px;background:rgba(242,242,247,.9);backdrop-filter:blur(16px);z-index:5}
+.back-btn{background:none;border:0;color:var(--blue);font-size:15.5px;font-weight:600;cursor:pointer}
+.d-nav-title{font-size:13px;color:var(--ink2);font-weight:600}
+.d-fav{background:none;border:0;font-size:22px;color:var(--ink3)}
+.d-fav.on{color:#F5B400}
+.d-head{padding:6px 18px 14px}
+.d-name{font-size:24px;font-weight:800}
+.d-code{font-size:13px;color:var(--ink2);margin-top:2px}
+.d-price-row{display:flex;gap:12px;align-items:baseline;margin-top:12px;flex-wrap:wrap}
+.d-price{font-size:34px;font-weight:800;font-variant-numeric:tabular-nums}
+.d-pct{font-size:15px;font-weight:700}
+.cards3{display:flex;gap:10px;padding:4px 14px 12px}
+.kpi{flex:1 1 0;background:var(--card);border-radius:14px;padding:13px 10px;box-shadow:var(--shadow);min-width:0;overflow:hidden}
+.kpi .k{font-size:11px;color:var(--ink2);font-weight:600;white-space:nowrap}
+.kpi .v{font-size:18px;font-weight:800;margin-top:6px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.kpi .v.gold{color:var(--gold)}
+.kpi .sub{font-size:10.5px;color:var(--ink3);margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.section{margin:0 14px 12px;background:var(--card);border-radius:var(--radius);padding:15px;box-shadow:var(--shadow)}
+.section h3{font-size:15px;font-weight:700;margin-bottom:4px}
+.h-note{font-size:11.5px;color:var(--ink3);margin-bottom:12px;line-height:1.5}
+.chart{position:relative;height:172px;margin:8px 6px 0}
+.zero-line{position:absolute;left:0;right:0;top:77px;height:1px;background:var(--line)}
+.bars{position:absolute;inset:0}
+.bar-col{position:absolute;top:0;bottom:0;width:20%}
+.bar{position:absolute;left:50%;transform:translateX(-50%);width:min(26px,58%);min-height:2px}
+.bar.pos{bottom:calc(50% - 7px);background:var(--red);border-radius:5px 5px 2px 2px}
+.bar.neg{top:calc(50% - 7px);background:var(--green);border-radius:2px 2px 5px 5px}
+.bar-val{position:absolute;left:50%;transform:translateX(-50%);font-size:10px;font-weight:700;white-space:nowrap}
+.bar-val.pos{bottom:calc(50% - 7px + var(--h,0px) + 3px);color:var(--red)}
+.bar-val.neg{top:calc(50% - 7px + var(--h,0px) + 3px);color:var(--green)}
+.bar-year{position:absolute;bottom:0;left:0;right:0;text-align:center;font-size:11px;color:var(--ink2);font-weight:600}
+.pf-table{width:100%;border-collapse:collapse;margin-top:8px;font-variant-numeric:tabular-nums;table-layout:fixed}
+.pf-table th{font-size:11px;color:var(--ink3);text-align:right;padding:6px 4px;border-bottom:1px solid var(--line)}
+.pf-table th:first-child{text-align:left}
+.pf-table td{font-size:13px;padding:9px 4px;text-align:right;border-bottom:1px solid #F2F2F7;word-break:break-word}
+.pf-table td:first-child{text-align:left;font-weight:600;color:var(--ink2)}
+.pf-table tr:last-child td{border-bottom:0}
+.nowrap{white-space:nowrap}
+.flag{font-size:10px;font-weight:700;color:var(--warn-ink);background:var(--warn-bg);border:1px solid var(--warn-line);border-radius:6px;padding:1px 5px;margin-left:6px}
+.div-summary{display:flex;gap:8px;margin:6px 0 12px}
+.div-sum{flex:1;background:#FAFAFC;border-radius:11px;padding:9px 10px;min-width:0}
+.div-sum .k{font-size:10.5px;color:var(--ink3)}
+.div-sum .v{font-size:15px;font-weight:800;margin-top:3px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.div-sum .v.gold{color:var(--gold)}
+.div-list-title{font-size:12px;font-weight:700;color:var(--ink2);margin:14px 0 2px}
+.div-item{display:flex;justify-content:space-between;gap:12px;padding:9px 0;border-bottom:1px solid #F2F2F7;font-size:13px}
+.div-item:last-child{border-bottom:0}
+.div-date{color:var(--ink2)}
+.div-cash{font-weight:700;white-space:nowrap}
+.no-data{color:var(--ink3);font-size:13px;padding:8px 0}
+.tag-row{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 10px}
+.tag{font-size:11px;font-weight:600;color:var(--ink2);background:#F2F2F7;border-radius:7px;padding:3px 9px}
+.biz{font-size:13px;line-height:1.7;color:#3A3A3C;margin-bottom:8px}
+.intro{font-size:12.5px;line-height:1.75;color:var(--ink2);display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.intro.expanded{-webkit-line-clamp:unset;display:block}
+.link-btn{background:none;border:0;color:var(--blue);font-size:12.5px;font-weight:700;padding:6px 0 0;cursor:pointer}
+.website{font-size:12px;color:var(--blue);word-break:break-all}
+.notice{background:var(--warn-bg);border:1px solid var(--warn-line);border-radius:13px;padding:12px 13px;margin:0 14px 12px}
+.notice .t{font-size:13px;font-weight:800;color:var(--warn-ink)}
+.notice p{font-size:12.5px;color:#7A5316;margin-top:6px;line-height:1.65}
+.loading{text-align:center;color:var(--ink3);font-size:13px;padding:40px 20px}
+.spinner{width:26px;height:26px;border:3px solid var(--line);border-top-color:var(--blue);border-radius:50%;
+margin:0 auto 12px;animation:spin .8s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+/* PE 分位 */
+.pe-gauge{margin:10px 0 4px}
+.pe-track{position:relative;height:9px;border-radius:5px;background:linear-gradient(90deg,#34C759,#FFD60A,#FF3B30)}
+.pe-marker{position:absolute;top:-4px;width:4px;height:17px;border-radius:2px;background:var(--ink);transform:translateX(-50%)}
+.pe-labels{display:flex;justify-content:space-between;font-size:10.5px;color:var(--ink3);margin-top:6px;font-variant-numeric:tabular-nums}
+.pe-stats{display:flex;gap:8px;margin-top:14px}
+.pe-stat{flex:1;text-align:center;background:#FAFAFC;border-radius:10px;padding:8px 4px}
+.pe-stat .k{font-size:10px;color:var(--ink3)}
+.pe-stat .v{font-size:14px;font-weight:800;margin-top:3px;font-variant-numeric:tabular-nums}
+.pe-svg{width:100%;height:130px;display:block;margin-top:8px}
+/* 说明 */
+.about{padding:6px 14px 20px}
+.about .section p{font-size:13px;color:#3A3A3C;line-height:1.75;margin-top:8px}
+.about .route-step{display:flex;gap:11px;margin-top:12px}
+.route-num{flex:0 0 24px;height:24px;border-radius:50%;background:var(--blue);color:#fff;font-size:12.5px;font-weight:800;display:flex;align-items:center;justify-content:center}
+.route-step b{font-size:13.5px}.route-step span{display:block;font-size:13px;color:var(--ink2);line-height:1.6;margin-top:1px}
+.disclaimer{font-size:11.5px;color:var(--ink3);line-height:1.7}
+/* 筛选弹层 */
+.mask{position:fixed;inset:0;background:rgba(0,0,0,.4);z-index:70;opacity:0;pointer-events:none;transition:.25s}
+.mask.open{opacity:1;pointer-events:auto}
+.sheet{position:fixed;left:50%;bottom:0;transform:translate(-50%,100%);width:100%;max-width:480px;z-index:71;
+background:var(--card);border-radius:20px 20px 0 0;padding:10px 18px calc(20px + var(--safe-b));transition:.28s;box-shadow:0 -8px 30px rgba(0,0,0,.15)}
+.sheet.open{transform:translate(-50%,0)}
+.sheet-handle{width:38px;height:5px;border-radius:3px;background:var(--line);margin:4px auto 12px}
+.sheet-title{font-size:17px;font-weight:800;margin-bottom:16px}
+.f-group{margin-bottom:18px}
+.f-label{font-size:13px;font-weight:700;color:var(--ink2);margin-bottom:9px}
+.f-chips{display:flex;flex-wrap:wrap;gap:9px}
+.f-chip{border:1.5px solid var(--line);background:var(--bg);font-size:13px;font-weight:600;padding:8px 15px;border-radius:20px;cursor:pointer}
+.f-chip.active{border-color:var(--blue);background:#E8F1FF;color:var(--blue)}
+.sheet-actions{display:flex;gap:11px}
+.btn-reset{flex:0 0 104px;border:0;border-radius:13px;background:var(--bg);font-size:15px;font-weight:700;padding:13px}
+.btn-apply{flex:1;border:0;border-radius:13px;background:var(--blue);color:#fff;font-size:15px;font-weight:700;padding:13px}
+</style>
+</head>
+<body>
+<div class="phone">
+  <div id="view-market">
+    <header class="app-header">
+      <div class="app-title">A股估值看板</div>
+      <div class="app-sub"><span class="badge">全市场</span><span id="meta-line">加载中…</span></div>
+    </header>
+    <div class="idx-scroll" id="index-bar"></div>
+    <div class="controls">
+      <div class="search-row">
+        <div class="search-box">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#8E8E93" stroke-width="2.4" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.2-3.2"/></svg>
+          <input id="search" type="search" placeholder="搜索名称 / 代码" autocomplete="off">
+        </div>
+        <button class="filter-btn" id="filter-btn">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg>
+          <span class="f-badge" id="filter-badge">0</span>
+        </button>
+      </div>
+      <div class="sort-row" id="sort-row">
+        <button class="pill active" data-sort="div">股息率TTM</button>
+        <button class="pill" data-sort="avgdiv">5年均息</button>
+        <button class="pill" data-sort="pe">PE低→高</button>
+        <button class="pill" data-sort="cagr">5年CAGR</button>
+        <button class="pill" data-sort="mcap">市值</button>
+      </div>
+    </div>
+    <div class="list">
+      <div class="result-meta" id="result-meta"></div>
+      <div id="stock-list"></div>
+      <button class="load-more" id="load-more" style="display:none">加载更多</button>
+    </div>
+  </div>
+
+  <div id="view-watch" style="display:none">
+    <header class="app-header"><div class="app-title">我的自选</div>
+      <div class="app-sub"><span id="watch-count">0 只</span><span>· 保存在本设备</span></div></header>
+    <div class="list" id="watch-list"></div>
+  </div>
+
+  <div id="view-about" style="display:none">
+    <header class="app-header"><div class="app-title">口径与部署</div></header>
+    <div class="about">
+      <div class="section">
+        <h3>指标口径</h3>
+        <p><b>PE/PB/市值</b>来自新浪全市场快照（PE 以源站口径为准）；<b>股息率TTM</b>＝近365天每股税前分红÷现价。</p>
+        <p><b>5年平均股息率</b>：2021–2025 各年（按除息日）每股分红÷当年末收盘价的算术平均；<b>CAGR</b> 按 2020→2025 归母净利润计算。</p>
+        <p><b>PE历史分位</b>：近5年 PE(TTM) 日序列中低于等于当前值的比例；周期股低 PE 可能对应盈利顶部。</p>
+        <p>全市场行情每日全量刷新；分红、利润、简介、PE历史等深度数据由云端定时任务<b>按市值分批回填</b>，未轮到的股票会显示“深度排队中”，可在 GitHub Actions 手动触发并指定代码优先更新。</p>
+        <p><b>加载方式</b>：数据每 100 只一片（<code>data/idx/0.json</code> 起），首屏只取第 0 片即出列表（约 28KB），其余分片在后台顺序补齐；补齐后搜索、筛选、排序覆盖全市场，载入过程中列表下方会显示进度。</p>
+      </div>
+      <div class="section">
+        <h3>云端自动更新</h3>
+        <div class="route-step"><div class="route-num">1</div><div><b>定时抓取</b><span>GitHub Actions 每个交易日（周一至周五）北京时间约 17:40 自动运行，刷新全市场行情并回填一批深度数据。</span></div></div>
+        <div class="route-step"><div class="route-num">2</div><div><b>发布网页</b><span>结果提交到仓库并由 GitHub Pages 发布，手机、电脑用同一网址访问，可“添加到主屏幕”。</span></div></div>
+        <div class="route-step"><div class="route-num">3</div><div><b>手动优先更新</b><span>在 Actions → Daily Market Update → Run workflow 填入股票代码（如 601398,600519）即可立即更新指定个股。</span></div></div>
+      </div>
+      <div class="section"><h3>免责声明</h3>
+        <p class="disclaimer">数据来自新浪、腾讯、AKShare、巨潮、百度股市通等公开接口，可能延迟、缺失或口径错误，不构成投资建议；以交易所公告与公司定期报告为准。</p></div>
+    </div>
+  </div>
+
+  <div class="detail" id="detail">
+    <div class="d-nav">
+      <button class="back-btn" id="detail-back">‹ 返回</button>
+      <span class="d-nav-title" id="d-nav-title"></span>
+      <button class="d-fav" id="d-fav">☆</button>
+    </div>
+    <div id="detail-body"></div>
+  </div>
+
+  <div class="mask" id="filter-mask"></div>
+  <div class="sheet" id="filter-sheet">
+    <div class="sheet-handle"></div>
+    <div class="sheet-title">筛选</div>
+    <div class="f-group"><div class="f-label">5年平均股息率（需已回填深度数据）</div>
+      <div class="f-chips" id="f-div"></div></div>
+    <div class="f-group"><div class="f-label">市盈率 PE</div>
+      <div class="f-chips" id="f-pe"></div></div>
+    <div class="sheet-actions">
+      <button class="btn-reset" id="f-reset">重置</button>
+      <button class="btn-apply" id="f-apply">查看结果</button>
+    </div>
+  </div>
+
+  <nav class="tabbar">
+    <button class="tab active" data-view="market"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 17l5-5 4 4 8-8"/><path d="M16 8h4v4"/></svg>市场</button>
+    <button class="tab" data-view="watch"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><polygon points="12 2 15.1 8.6 22 9.3 17 14 18.3 21 12 17.5 5.7 21 7 14 2 9.3 8.9 8.6"/></svg>自选</button>
+    <button class="tab" data-view="about"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><path d="M12 7.6h.01"/></svg>说明</button>
+  </nav>
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>

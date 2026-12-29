@@ -117,7 +117,7 @@ def _profit(code):
         return hit.iloc[0] if not hit.empty else None
 
     np_r, yoy_r = row("归母净利润"), row("归属母公司净利润增长率")
-    res = {"np_yi": {}, "yoy": {}, "cagr5": None}
+    res = {"np_yi": {}, "yoy": {}, "cagr5": None, "avg_np_growth5": None}
     np2020 = None
     if np_r is not None:
         for y, col in YEAR_COLS.items():
@@ -134,7 +134,47 @@ def _profit(code):
     end, start = res["np_yi"].get("2025"), np2020
     if end and start and start > 0 and end > 0:
         res["cagr5"] = round(((end / start) ** 0.2 - 1) * 100, 2)
+    # 五年平均利润增长率：2021–2025 各年同比的算术平均（简单平均，逐年等权）
+    ys = [v for v in (res["yoy"].get(y) for y in YEARS) if v is not None]
+    if ys:
+        res["avg_np_growth5"] = round(sum(ys) / len(ys), 2)
     return res
+
+
+def _dividend_totals(code):
+    """分红配送明细（东财/巨潮口径）：按除息日年度汇总现金分红总额。
+
+    返回 (per_year, shares_now)：
+      per_year = {year: {"total_yi": 分红总额（亿元）, "shares": 除息时总股本（股）}}
+      shares_now = 最近一次方案的总股本（股）
+    用「总额」而非「每股」聚合，避免送转导致的每股口径漂移。
+    """
+    per_year, shares_now = {}, None
+    try:
+        df = ak.stock_fhps_detail_em(symbol=code)
+    except Exception:
+        return per_year, shares_now
+    if df is None or df.empty:
+        return per_year, shares_now
+
+    df = df.copy()
+    df["ex"] = pd.to_datetime(df.get("除权除息日"), errors="coerce")
+    df["per10"] = pd.to_numeric(df.get("现金分红-现金分红比例"), errors="coerce")
+    df["shares"] = pd.to_numeric(df.get("总股本"), errors="coerce")
+    prog = df.get("方案进度")
+    if prog is not None:
+        df = df[prog.astype(str).str.contains("实施", na=False)]
+    df = df[df["shares"].notna() & (df["shares"] > 0)]
+    if not df.empty:
+        shares_now = float(df.sort_values("ex")["shares"].iloc[-1])
+
+    df = df[df["ex"].notna() & df["per10"].notna() & (df["per10"] > 0)]
+    df["total_yi"] = df["per10"] / 10.0 * df["shares"] / 1e8
+    df["year"] = df["ex"].dt.year.astype(str)
+    for y, sub in df[df["year"].isin(YEARS)].groupby("year"):
+        per_year[y] = {"total_yi": round(float(sub["total_yi"].sum()), 4),
+                       "shares": float(sub["shares"].iloc[-1])}
+    return per_year, shares_now
 
 
 def _dividends(code, price, today=None):
@@ -169,9 +209,10 @@ def _dividends(code, price, today=None):
         ydf = df[df["ex"].dt.year == int(y)]
         out["div_by_year"][y] = {
             "dps": round(float(ydf["dps"].sum()), 4) if not ydf.empty else 0.0,
-            "close": None, "yield": None}
+            "close": None, "yield": None, "total_yi": None, "mcap_yi": None}
     out["_raw_df"] = df  # 供年末价后处理
     return out
+
 
 
 def _year_end_close(code):
@@ -218,14 +259,22 @@ def fetch_pe_history(code, period="近五年"):
     return [(str(d)[:10], round(float(v), 3)) for d, v in zip(df["date"], df["value"])]
 
 
-def fetch_detail(code, price=None):
-    """聚合单只股票深度数据；任一子源失败不影响其他字段。"""
+def fetch_detail(code, price=None, mcap_yi=None):
+    """聚合单只股票深度数据；任一子源失败不影响其他字段。
+
+    5 年平均股息率口径（现价 + 分红总额）：
+        avg = (Σ_{2021..2025} 现金分红总额 / 5) / 当前总市值
+    分红总额取「每10股派息 / 10 × 除息时总股本」，避免送转造成的每股口径漂移；
+    同时保留年末价口径 avg_div_yield_5y_ye 作为历史对照。
+    """
     if price is None:
         price = _latest_price(code)
     result = {"pe_ttm": None, "np_yi": {}, "yoy": {}, "cagr5": None,
+              "avg_np_growth5": None,
               "div_yield": None, "dps_ttm": None, "div_events": [],
               "dividends_5y": [], "dps_5y_total": None, "div_by_year": {},
-              "avg_div_yield_5y": None, "profile": {}}
+              "avg_div_yield_5y": None, "avg_div_yield_5y_ye": None,
+              "div5y_total_yi": None, "div_caliber": None, "profile": {}}
 
     prof = _retry(lambda: _profile(code), label=f"{code}简介")
     result["profile"] = prof or {}
@@ -238,22 +287,55 @@ def fetch_detail(code, price=None):
 
     div = _retry(lambda: _dividends(code, price), label=f"{code}分红")
     if div:
-        raw = div.pop("_raw_df", None)
+        div.pop("_raw_df", None)
         result.update(div)
         time.sleep(0.25)
+
+        totals, shares_now = _retry(lambda: _dividend_totals(code),
+                                    label=f"{code}分红总额") or ({}, None)
         closes = _retry(lambda: _year_end_close(code), label=f"{code}年末价") or {}
-        ylds = []
+
+        tot5, ylds = 0.0, []
         for y in YEARS:
-            d = result["div_by_year"].get(y)
+            d = result["div_by_year"].get(y) or {}
+            t = totals.get(y) or {}
             close = closes.get(y)
-            if d and close:
+            shares = t.get("shares")
+            if t.get("total_yi") is not None:
+                d["total_yi"] = t["total_yi"]
+            if close:
                 d["close"] = close
-                if close > 0:
-                    d["yield"] = round(d["dps"] / close * 100, 2)
-                    ylds.append(d["yield"])
+            # 年度股息率：总额 ÷ 当年末市值（股本取除息时总股本）
+            if d.get("total_yi") and close and shares:
+                d["mcap_yi"] = round(shares * close / 1e8, 2)
+                if d["mcap_yi"] > 0:
+                    d["yield"] = round(d["total_yi"] / d["mcap_yi"] * 100, 2)
+            elif d.get("dps") and close:  # 无股本数据时退化为每股/年末价
+                d["yield"] = round(d["dps"] / close * 100, 2)
+            if d.get("yield") is not None:
+                ylds.append(d["yield"])
+            if d.get("total_yi"):
+                tot5 += d["total_yi"]
+            result["div_by_year"][y] = d
+
         if ylds:
-            result["avg_div_yield_5y"] = round(sum(ylds) / len(ylds), 2)
+            result["avg_div_yield_5y_ye"] = round(sum(ylds) / len(ylds), 2)
+
+        mc = mcap_yi
+        if mc is None and shares_now and price:
+            mc = shares_now * price / 1e8
+        if tot5 > 0:
+            result["div5y_total_yi"] = round(tot5, 2)
+            if mc and mc > 0:
+                # 现价口径：五年年均分红总额 ÷ 当前总市值
+                result["avg_div_yield_5y"] = round(tot5 / 5 / mc * 100, 2)
+                result["div_caliber"] = "price_now_total"
+        if result["avg_div_yield_5y"] is None and ylds:
+            # 兜底：总额数据缺失时退回年末价口径，并标注口径
+            result["avg_div_yield_5y"] = result["avg_div_yield_5y_ye"]
+            result["div_caliber"] = "year_end_fallback"
     return result
+
 
 
 def _latest_price(code):

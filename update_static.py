@@ -40,7 +40,7 @@ IDX_DIR = DATA_DIR / "idx"
 SHARD_SIZE = 100  # 每片股票数：首屏只加载第 0 片
 
 DEEP_KEYS = ["pe_ttm", "div_yield_ttm", "avg_div_yield_5y", "dps_ttm",
-             "dps_5y_total", "cagr5"]
+             "div5y_total_yi", "avg_np_growth5", "cagr5"]
 
 
 def now_str():
@@ -98,8 +98,12 @@ def normalize_detail(d: dict) -> dict:
         "pe_ttm": d.get("pe_ttm"),
         "div_yield_ttm": d.get("div_yield_ttm", d.get("div_yield")),
         "avg_div_yield_5y": d.get("avg_div_yield_5y"),
+        "avg_div_yield_5y_ye": d.get("avg_div_yield_5y_ye"),
+        "div_caliber": d.get("div_caliber"),
         "dps_ttm": d.get("dps_ttm"),
         "dps_5y_total": d.get("dps_5y_total"),
+        "div5y_total_yi": d.get("div5y_total_yi"),
+        "avg_np_growth5": d.get("avg_np_growth5"),
         "cagr5": d.get("cagr5"),
         "np": np_obj,
         "yoy": d.get("yoy", {}) or {},
@@ -171,13 +175,15 @@ def build_index_records(basic_rows, deep_map):
             "turnover": _num(r.get("turnoverratio")),
             "div_yield_ttm": None,
             "avg_div_yield_5y": None,
+            "avg_np_growth5": None,
             "cagr5": None,
             "deep": False,
             "detail_updated_at": None,
         }
         if deep:
             rec.update({k: deep.get(k) for k in
-                        ("div_yield_ttm", "avg_div_yield_5y", "cagr5")})
+                        ("div_yield_ttm", "avg_div_yield_5y", "avg_np_growth5",
+                         "cagr5", "div5y_total_yi")})
             rec["deep"] = True
             rec["detail_updated_at"] = deep.get("updated_at")
         records.append(rec)

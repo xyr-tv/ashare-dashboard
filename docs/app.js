@@ -18,20 +18,19 @@ const state = {
   shardSize: 100, totalShards: 0, totalCount: 0, loadedShards: 0, filled: 0, loadedAll: false,
   q: '', sort: 'div', page: 1, filtered: [],
   watch: new Set(JSON.parse(localStorage.getItem('ashare_watch') || '[]')),
-  filters: { div: null, peBand: 'all' },
-  temp: { div: null, peBand: 'all' },
+  filters: { divMin: null, divMax: null, peMin: null, peMax: null },
+  temp: { divMin: null, divMax: null, peMin: null, peMax: null },
   current: null
 };
 const saveW = () => localStorage.setItem('ashare_watch', JSON.stringify([...state.watch]));
 
 /* ---------- 本地筛选 / 排序 / 分页 ---------- */
-function inPeBand(pe, band) {
-  if (band === 'all') return true;
-  if (pe == null || pe <= 0) return false;
-  if (band === '0-10') return pe < 10;
-  if (band === '10-20') return pe >= 10 && pe < 20;
-  if (band === '20-30') return pe >= 20 && pe < 30;
-  if (band === '30+') return pe >= 30;
+function inRange(v, lo, hi, positive) {
+  if (lo == null && hi == null) return true;
+  if (v == null) return false;
+  if (positive && !(v > 0)) return false;
+  if (lo != null && v < lo) return false;
+  if (hi != null && v > hi) return false;
   return true;
 }
 function nullCmp(key, dir) {
@@ -53,16 +52,18 @@ function peCmp(a, b) {
 }
 function computeFiltered() {
   const q = state.q.trim().toLowerCase();
+  const f = state.filters;
   let arr = state.all.filter(s => {
     if (q && !(s.code.includes(q) || (s.name || '').toLowerCase().includes(q) || (s.symbol || '').includes(q))) return false;
-    if (state.filters.div != null && (s.avg_div_yield_5y == null || s.avg_div_yield_5y < state.filters.div)) return false;
-    if (!inPeBand(s.pe, state.filters.peBand)) return false;
+    if (!inRange(s.avg_div_yield_5y, f.divMin, f.divMax, false)) return false;
+    if (!inRange(s.pe, f.peMin, f.peMax, true)) return false;
     return true;
   });
   const sorts = {
     div: nullCmp('div_yield_ttm', -1),
     avgdiv: nullCmp('avg_div_yield_5y', -1),
     pe: peCmp,
+    npg: nullCmp('avg_np_growth5', -1),
     cagr: nullCmp('cagr5', -1),
     mcap: nullCmp('mcap_yi', -1),
     pct: nullCmp('pct', -1)
@@ -86,9 +87,9 @@ function card(s) {
        <div class="metric"><div class="k">PE</div>
          <div class="v">${fmt.num(s.pe, 1)}</div>
          <div class="sub2">PB ${fmt.num(s.pb, 2)}</div></div>
-       <div class="metric"><div class="k">5年CAGR</div>
-         <div class="v ${pc(s.cagr5)}">${s.cagr5 != null ? fmt.pct(s.cagr5, 1) : '—'}</div>
-         <div class="sub2">${s.deep ? '已回填' : '待回填'}</div></div>
+       <div class="metric"><div class="k">利润增速</div>
+         <div class="v ${pc(s.avg_np_growth5)}">${s.avg_np_growth5 != null ? fmt.pct(s.avg_np_growth5, 1) : '—'}</div>
+         <div class="sub2">${s.deep ? '21–25均值' : '待回填'}</div></div>
      </div>
    </div>
    <div class="stock-right">
@@ -125,14 +126,43 @@ function renderWatch() {
 }
 
 /* ---------- 筛选弹层 ---------- */
-function renderChips() {
-  $('#f-div').innerHTML = DIV.map(([v, l]) => `<button class="f-chip ${state.temp.div === v ? 'active' : ''}" data-div="${v ?? ''}">${l}</button>`).join('');
-  $('#f-pe').innerHTML = PEB.map(([v, l]) => `<button class="f-chip ${state.temp.peBand === v ? 'active' : ''}" data-pe="${v}">${l}</button>`).join('');
+const numOrNull = v => {
+  const t = String(v ?? '').trim();
+  if (t === '') return null;
+  const n = Number(t);
+  return Number.isFinite(n) ? n : null;
+};
+function writeInputs() {
+  const f = state.temp;
+  $('#f-div-min').value = f.divMin ?? '';
+  $('#f-div-max').value = f.divMax ?? '';
+  $('#f-pe-min').value = f.peMin ?? '';
+  $('#f-pe-max').value = f.peMax ?? '';
 }
-const openF = () => { state.temp = { ...state.filters }; renderChips(); $('#filter-mask').classList.add('open'); $('#filter-sheet').classList.add('open'); };
+function readInputs() {
+  state.temp.divMin = numOrNull($('#f-div-min').value);
+  state.temp.divMax = numOrNull($('#f-div-max').value);
+  state.temp.peMin = numOrNull($('#f-pe-min').value);
+  state.temp.peMax = numOrNull($('#f-pe-max').value);
+}
+function renderChips() {
+  const f = state.temp;
+  const divHit = v => v === null ? (f.divMin == null && f.divMax == null)
+    : (f.divMin === v && f.divMax == null);
+  const peHit = (lo, hi) => lo === null ? (f.peMin == null && f.peMax == null)
+    : (f.peMin === lo && f.peMax === hi);
+  $('#f-div').innerHTML = DIV.map(([v, l]) => `<button class="f-chip ${divHit(v) ? 'active' : ''}" data-div="${v ?? ''}">${l}</button>`).join('');
+  $('#f-pe').innerHTML = PEB.map(([v, l]) => {
+    const [lo, hi] = v === 'all' ? [null, null]
+      : v === '0-10' ? [0, 10] : v === '10-20' ? [10, 20] : v === '20-30' ? [20, 30] : [30, null];
+    return `<button class="f-chip ${peHit(lo, hi) ? 'active' : ''}" data-lo="${lo ?? ''}" data-hi="${hi ?? ''}" data-pe="${v}">${l}</button>`;
+  }).join('');
+}
+const openF = () => { state.temp = { ...state.filters }; renderChips(); writeInputs(); $('#filter-mask').classList.add('open'); $('#filter-sheet').classList.add('open'); };
 const closeF = () => { $('#filter-mask').classList.remove('open'); $('#filter-sheet').classList.remove('open'); };
 function syncBadge() {
-  const n = (state.filters.div != null ? 1 : 0) + (state.filters.peBand !== 'all' ? 1 : 0);
+  const f = state.filters;
+  const n = (f.divMin != null || f.divMax != null ? 1 : 0) + (f.peMin != null || f.peMax != null ? 1 : 0);
   $('#filter-btn').classList.toggle('active', n > 0);
   $('#filter-btn').classList.toggle('has', n > 0);
   $('#filter-badge').textContent = n;
@@ -220,7 +250,7 @@ async function openDetail(code) {
   const yRows = years.slice().reverse().map(y => {
     const d = by[y] || {};
     return `<tr><td>${y}</td><td class="nowrap">${d.dps ? fmt.cash(d.dps) : '0'}</td>
-      <td class="nowrap">${d.close != null ? fmt.num(d.close) : '—'}</td>
+      <td class="nowrap">${d.total_yi != null ? fmt.num(d.total_yi, 1) : '—'}</td>
       <td class="nowrap" style="color:var(--gold);font-weight:700">${d.yield != null ? fmt.num(d.yield) + '%' : '—'}</td></tr>`;
   }).join('');
   const div5 = s.div5 || [];
@@ -244,8 +274,8 @@ async function openDetail(code) {
        <div class="sub">每股 ${s.dps_ttm != null ? fmt.cash(s.dps_ttm) : '—'}</div></div>
      <div class="kpi"><div class="k">5年均股息</div><div class="v gold">${s.avg_div_yield_5y != null ? fmt.num(s.avg_div_yield_5y) + '%' : '—'}</div>
        <div class="sub">2021–2025</div></div>
-     <div class="kpi"><div class="k">5年CAGR</div><div class="v ${pc(s.cagr5)}">${s.cagr5 != null ? fmt.pct(s.cagr5, 1) : '—'}</div>
-       <div class="sub">2020→2025</div></div>
+     <div class="kpi"><div class="k">5年利润增速</div><div class="v ${pc(s.avg_np_growth5)}">${s.avg_np_growth5 != null ? fmt.pct(s.avg_np_growth5, 1) : '—'}</div>
+       <div class="sub">2021–2025 同比均值</div></div>
    </div>
    ${peBlock(s.pe)}
    ${pending}
@@ -258,13 +288,14 @@ async function openDetail(code) {
      ${site ? `<div style="margin-top:8px"><a class="website" href="https://${esc(site)}" target="_blank" rel="noopener">${esc(site)}</a></div>` : ''}
    </div>
    <div class="section"><h3>近5年分红</h3>
-     <div class="h-note">按除息日，税前每股；年度股息率＝当年分红÷年末收盘价</div>
+     <div class="h-note">按除息日，税前；年度股息率＝当年分红总额÷当年末市值（每股为税前每股派息）</div>
      <div class="div-summary">
-       <div class="div-sum"><div class="k">5年累计</div><div class="v">${s.dps_5y_total != null ? fmt.cash(s.dps_5y_total) + ' 元' : '—'}</div></div>
-       <div class="div-sum"><div class="k">年均每股</div><div class="v">${s.dps_5y_total != null ? fmt.cash(s.dps_5y_total / 5) + ' 元' : '—'}</div></div>
+       <div class="div-sum"><div class="k">5年累计</div><div class="v">${s.div5y_total_yi != null ? fmt.num(s.div5y_total_yi, 0) + ' 亿' : '—'}</div></div>
+       <div class="div-sum"><div class="k">年均分红</div><div class="v">${s.div5y_total_yi != null ? fmt.num(s.div5y_total_yi / 5, 1) + ' 亿' : '—'}</div></div>
        <div class="div-sum"><div class="k">平均股息率</div><div class="v gold">${s.avg_div_yield_5y != null ? fmt.num(s.avg_div_yield_5y) + '%' : '—'}</div></div>
      </div>
-     <table class="pf-table"><thead><tr><th>年度</th><th>每股</th><th>年末价</th><th>股息率</th></tr></thead><tbody>${yRows}</tbody></table>
+     <div class="h-note" style="margin-top:-4px">平均股息率 ＝ 年均分红总额 ÷ 当前总市值（现价口径）${s.avg_div_yield_5y_ye != null ? `；年末价口径对照 ${fmt.num(s.avg_div_yield_5y_ye)}%` : ''}</div>
+     <table class="pf-table"><thead><tr><th>年度</th><th>每股</th><th>总额/亿</th><th>股息率</th></tr></thead><tbody>${yRows}</tbody></table>
      <div class="div-list-title">逐笔除息（${div5.length}）</div>
      ${div5.length ? div5.map(e => `<div class="div-item"><span class="div-date">${e.date}</span><span class="div-cash">${fmt.cash(e.dps)} 元</span></div>`).join('') : '<div class="no-data">暂无记录（待回填）</div>'}
    </div>
@@ -293,10 +324,35 @@ $('#sort-row').onclick = e => {
 $('#load-more').onclick = loadMore;
 $('#filter-btn').onclick = openF;
 $('#filter-mask').onclick = closeF;
-$('#f-div').onclick = e => { const c = e.target.closest('.f-chip'); if (c) { state.temp.div = c.dataset.div === '' ? null : Number(c.dataset.div); renderChips(); } };
-$('#f-pe').onclick = e => { const c = e.target.closest('.f-chip'); if (c) { state.temp.peBand = c.dataset.pe; renderChips(); } };
-$('#f-reset').onclick = () => { state.filters = { div: null, peBand: 'all' }; syncBadge(); closeF(); renderList(true); };
-$('#f-apply').onclick = () => { state.filters = { ...state.temp }; syncBadge(); closeF(); renderList(true); };
+$('#f-div').onclick = e => {
+  const c = e.target.closest('.f-chip'); if (!c) return;
+  const v = c.dataset.div === '' ? null : Number(c.dataset.div);
+  state.temp.divMin = v; state.temp.divMax = null;
+  writeInputs(); renderChips();
+};
+$('#f-pe').onclick = e => {
+  const c = e.target.closest('.f-chip'); if (!c) return;
+  const lo = c.dataset.lo === '' ? null : Number(c.dataset.lo);
+  const hi = c.dataset.hi === '' ? null : Number(c.dataset.hi);
+  state.temp.peMin = lo; state.temp.peMax = hi;
+  writeInputs(); renderChips();
+};
+document.querySelectorAll('#f-div-min,#f-div-max,#f-pe-min,#f-pe-max').forEach(inp => {
+  inp.oninput = () => { readInputs(); renderChips(); };
+});
+$('#f-reset').onclick = () => {
+  state.filters = { divMin: null, divMax: null, peMin: null, peMax: null };
+  state.temp = { ...state.filters };
+  syncBadge(); closeF(); renderList(true);
+};
+$('#f-apply').onclick = () => {
+  readInputs();
+  const f = state.temp;
+  if (f.divMin != null && f.divMax != null && f.divMin > f.divMax) [f.divMin, f.divMax] = [f.divMax, f.divMin];
+  if (f.peMin != null && f.peMax != null && f.peMin > f.peMax) [f.peMin, f.peMax] = [f.peMax, f.peMin];
+  state.filters = { ...f };
+  syncBadge(); closeF(); renderList(true);
+};
 document.addEventListener('click', e => {
   const ib = e.target.closest('#intro-btn');
   if (ib) { const box = $('#intro'), on = box.classList.toggle('expanded'); ib.textContent = on ? '收起 ▴' : '展开全部 ▾'; return; }

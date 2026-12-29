@@ -1,1 +1,1 @@
-{"generated_at":"2026-12-29 23:43:05","trade_date":"2026-12-29","count":5584,"indexes":[{"code":"000001","name":"上证指数","price":3562.5,"pct":0.25},{"code":"amount","name":"A股成交额","value_yi":11712.9,"pct":null}],"shard_size":100,"shards":56,"deep_count":18}
+{"generated_at":"2026-12-29 16:30:56","trade_date":"2026-12-29","count":5584,"indexes":[{"code":"000001","name":"上证指数","price":3562.5,"pct":0.25},{"code":"amount","name":"A股成交额","value_yi":11712.9,"pct":null}],"shard_size":100,"shards":56,"deep_count":378}

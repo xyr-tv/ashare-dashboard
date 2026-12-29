@@ -18,19 +18,20 @@ const state = {
   shardSize: 100, totalShards: 0, totalCount: 0, loadedShards: 0, filled: 0, loadedAll: false,
   q: '', sort: 'div', page: 1, filtered: [],
   watch: new Set(JSON.parse(localStorage.getItem('ashare_watch') || '[]')),
-  filters: { divMin: null, divMax: null, peMin: null, peMax: null },
-  temp: { divMin: null, divMax: null, peMin: null, peMax: null },
+  filters: { div: null, peBand: 'all' },
+  temp: { div: null, peBand: 'all' },
   current: null
 };
 const saveW = () => localStorage.setItem('ashare_watch', JSON.stringify([...state.watch]));
 
 /* ---------- 本地筛选 / 排序 / 分页 ---------- */
-function inRange(v, lo, hi, positive) {
-  if (lo == null && hi == null) return true;
-  if (v == null) return false;
-  if (positive && !(v > 0)) return false;
-  if (lo != null && v < lo) return false;
-  if (hi != null && v > hi) return false;
+function peBandOK(v, band) {
+  if (band === 'all') return true;
+  if (!(v > 0)) return false;            // 亏损股不入选
+  if (band === '0-10') return v <= 10;
+  if (band === '10-20') return v > 10 && v <= 20;
+  if (band === '20-30') return v > 20 && v <= 30;
+  if (band === '30+') return v > 30;
   return true;
 }
 function nullCmp(key, dir) {
@@ -55,18 +56,15 @@ function computeFiltered() {
   const f = state.filters;
   let arr = state.all.filter(s => {
     if (q && !(s.code.includes(q) || (s.name || '').toLowerCase().includes(q) || (s.symbol || '').includes(q))) return false;
-    if (!inRange(s.avg_div_yield_5y, f.divMin, f.divMax, false)) return false;
-    if (!inRange(s.pe, f.peMin, f.peMax, true)) return false;
+    if (f.div != null && !(s.avg_div_yield_5y != null && s.avg_div_yield_5y >= f.div)) return false;
+    if (!peBandOK(s.pe, f.peBand)) return false;
     return true;
   });
   const sorts = {
     div: nullCmp('div_yield_ttm', -1),
     avgdiv: nullCmp('avg_div_yield_5y', -1),
     pe: peCmp,
-    npg: nullCmp('avg_np_growth5', -1),
-    cagr: nullCmp('cagr5', -1),
-    mcap: nullCmp('mcap_yi', -1),
-    pct: nullCmp('pct', -1)
+    npg: nullCmp('avg_np_growth5', -1)
   };
   return arr.sort(sorts[state.sort] || sorts.div);
 }
@@ -126,43 +124,15 @@ function renderWatch() {
 }
 
 /* ---------- 筛选弹层 ---------- */
-const numOrNull = v => {
-  const t = String(v ?? '').trim();
-  if (t === '') return null;
-  const n = Number(t);
-  return Number.isFinite(n) ? n : null;
-};
-function writeInputs() {
-  const f = state.temp;
-  $('#f-div-min').value = f.divMin ?? '';
-  $('#f-div-max').value = f.divMax ?? '';
-  $('#f-pe-min').value = f.peMin ?? '';
-  $('#f-pe-max').value = f.peMax ?? '';
-}
-function readInputs() {
-  state.temp.divMin = numOrNull($('#f-div-min').value);
-  state.temp.divMax = numOrNull($('#f-div-max').value);
-  state.temp.peMin = numOrNull($('#f-pe-min').value);
-  state.temp.peMax = numOrNull($('#f-pe-max').value);
-}
 function renderChips() {
-  const f = state.temp;
-  const divHit = v => v === null ? (f.divMin == null && f.divMax == null)
-    : (f.divMin === v && f.divMax == null);
-  const peHit = (lo, hi) => lo === null ? (f.peMin == null && f.peMax == null)
-    : (f.peMin === lo && f.peMax === hi);
-  $('#f-div').innerHTML = DIV.map(([v, l]) => `<button class="f-chip ${divHit(v) ? 'active' : ''}" data-div="${v ?? ''}">${l}</button>`).join('');
-  $('#f-pe').innerHTML = PEB.map(([v, l]) => {
-    const [lo, hi] = v === 'all' ? [null, null]
-      : v === '0-10' ? [0, 10] : v === '10-20' ? [10, 20] : v === '20-30' ? [20, 30] : [30, null];
-    return `<button class="f-chip ${peHit(lo, hi) ? 'active' : ''}" data-lo="${lo ?? ''}" data-hi="${hi ?? ''}" data-pe="${v}">${l}</button>`;
-  }).join('');
+  $('#f-div').innerHTML = DIV.map(([v, l]) => `<button class="f-chip ${state.temp.div === v ? 'active' : ''}" data-div="${v ?? ''}">${l}</button>`).join('');
+  $('#f-pe').innerHTML = PEB.map(([v, l]) => `<button class="f-chip ${state.temp.peBand === v ? 'active' : ''}" data-pe="${v}">${l}</button>`).join('');
 }
-const openF = () => { state.temp = { ...state.filters }; renderChips(); writeInputs(); $('#filter-mask').classList.add('open'); $('#filter-sheet').classList.add('open'); };
+const openF = () => { state.temp = { ...state.filters }; renderChips(); $('#filter-mask').classList.add('open'); $('#filter-sheet').classList.add('open'); };
 const closeF = () => { $('#filter-mask').classList.remove('open'); $('#filter-sheet').classList.remove('open'); };
 function syncBadge() {
   const f = state.filters;
-  const n = (f.divMin != null || f.divMax != null ? 1 : 0) + (f.peMin != null || f.peMax != null ? 1 : 0);
+  const n = (f.div != null ? 1 : 0) + (f.peBand !== 'all' ? 1 : 0);
   $('#filter-btn').classList.toggle('active', n > 0);
   $('#filter-btn').classList.toggle('has', n > 0);
   $('#filter-badge').textContent = n;
@@ -324,35 +294,10 @@ $('#sort-row').onclick = e => {
 $('#load-more').onclick = loadMore;
 $('#filter-btn').onclick = openF;
 $('#filter-mask').onclick = closeF;
-$('#f-div').onclick = e => {
-  const c = e.target.closest('.f-chip'); if (!c) return;
-  const v = c.dataset.div === '' ? null : Number(c.dataset.div);
-  state.temp.divMin = v; state.temp.divMax = null;
-  writeInputs(); renderChips();
-};
-$('#f-pe').onclick = e => {
-  const c = e.target.closest('.f-chip'); if (!c) return;
-  const lo = c.dataset.lo === '' ? null : Number(c.dataset.lo);
-  const hi = c.dataset.hi === '' ? null : Number(c.dataset.hi);
-  state.temp.peMin = lo; state.temp.peMax = hi;
-  writeInputs(); renderChips();
-};
-document.querySelectorAll('#f-div-min,#f-div-max,#f-pe-min,#f-pe-max').forEach(inp => {
-  inp.oninput = () => { readInputs(); renderChips(); };
-});
-$('#f-reset').onclick = () => {
-  state.filters = { divMin: null, divMax: null, peMin: null, peMax: null };
-  state.temp = { ...state.filters };
-  syncBadge(); closeF(); renderList(true);
-};
-$('#f-apply').onclick = () => {
-  readInputs();
-  const f = state.temp;
-  if (f.divMin != null && f.divMax != null && f.divMin > f.divMax) [f.divMin, f.divMax] = [f.divMax, f.divMin];
-  if (f.peMin != null && f.peMax != null && f.peMin > f.peMax) [f.peMin, f.peMax] = [f.peMax, f.peMin];
-  state.filters = { ...f };
-  syncBadge(); closeF(); renderList(true);
-};
+$('#f-div').onclick = e => { const c = e.target.closest('.f-chip'); if (c) { state.temp.div = c.dataset.div === '' ? null : Number(c.dataset.div); renderChips(); } };
+$('#f-pe').onclick = e => { const c = e.target.closest('.f-chip'); if (c) { state.temp.peBand = c.dataset.pe; renderChips(); } };
+$('#f-reset').onclick = () => { state.filters = { div: null, peBand: 'all' }; syncBadge(); closeF(); renderList(true); };
+$('#f-apply').onclick = () => { state.filters = { ...state.temp }; syncBadge(); closeF(); renderList(true); };
 document.addEventListener('click', e => {
   const ib = e.target.closest('#intro-btn');
   if (ib) { const box = $('#intro'), on = box.classList.toggle('expanded'); ib.textContent = on ? '收起 ▴' : '展开全部 ▾'; return; }
@@ -429,8 +374,12 @@ async function loadRemaining() {
     state.meta = { generated_at: d.generated_at, trade_date: d.trade_date };
     state.indexes = d.indexes || [];
     state.all = new Array(state.totalCount);
-    $('#index-bar').innerHTML = state.indexes.map(x => `<div class="idx-card"><div class="idx-name">${esc(x.name)}</div>
-      <div class="idx-val">${fmt.num(x.price)}</div><div class="idx-pct ${pc(x.pct)}">${fmt.pct(x.pct)}</div></div>`).join('');
+    $('#index-bar').innerHTML = state.indexes.map(x => x.value_yi != null
+      ? `<div class="idx-card"><div class="idx-name">${esc(x.name)}</div>
+         <div class="idx-val">${fmt.num(x.value_yi, 0)}<span class="u">亿</span></div>
+         <div class="idx-sub">${esc(state.meta.trade_date || '')}</div></div>`
+      : `<div class="idx-card"><div class="idx-name">${esc(x.name)}</div>
+         <div class="idx-val">${fmt.num(x.price)}</div><div class="idx-pct ${pc(x.pct)}">${fmt.pct(x.pct)}</div></div>`).join('');
   } catch (e) {
     $('#meta-line').textContent = '数据加载失败';
     $('#stock-list').innerHTML = `<div class="empty"><div class="big">⚠️</div><h3>无法加载 data/idx/meta.json</h3>

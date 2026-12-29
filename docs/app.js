@@ -87,7 +87,7 @@ function card(s) {
          <div class="sub2">PB ${fmt.num(s.pb, 2)}</div></div>
        <div class="metric"><div class="k">利润增速</div>
          <div class="v ${pc(s.avg_np_growth5)}">${s.avg_np_growth5 != null ? fmt.pct(s.avg_np_growth5, 1) : '—'}</div>
-         <div class="sub2">${s.deep ? '21–25均值' : '待回填'}</div></div>
+         <div class="sub2">${s.deep ? '21–25中位' : '待回填'}</div></div>
      </div>
    </div>
    <div class="stock-right">
@@ -200,6 +200,9 @@ async function openDetail(code) {
   } catch (e) { /* 静态文件缺失时按未回填处理 */ }
 
   const s = { ...base, ...(deep || {}) };
+  // 分片里的增速由生成脚本统一按中位数现算，比其他来源更权威（老深度文件可能还是均值口径）
+  if (base.avg_np_growth5 != null) s.avg_np_growth5 = base.avg_np_growth5;
+  if (base.np_growth5_mean != null) s.np_growth5_mean = base.np_growth5_mean;
   $('#d-nav-title').textContent = esc(s.name);
   const years = ['2021', '2022', '2023', '2024', '2025'];
   const yoy = s.yoy || {}, np = s.np || {}, by = s.div_by_year || {};
@@ -246,7 +249,7 @@ async function openDetail(code) {
      <div class="kpi"><div class="k">5年均股息</div><div class="v gold">${s.avg_div_yield_5y != null ? fmt.num(s.avg_div_yield_5y) + '%' : '—'}</div>
        <div class="sub">2021–2025</div></div>
      <div class="kpi"><div class="k">5年利润增速</div><div class="v ${pc(s.avg_np_growth5)}">${s.avg_np_growth5 != null ? fmt.pct(s.avg_np_growth5, 1) : '—'}</div>
-       <div class="sub">2021–2025 同比均值</div></div>
+       <div class="sub">2021–2025 同比中位数</div></div>
    </div>
    ${peBlock(s.pe)}
    ${pending}
@@ -271,6 +274,7 @@ async function openDetail(code) {
      ${div5.length ? div5.map(e => `<div class="div-item"><span class="div-date">${e.date}</span><span class="div-cash">${fmt.cash(e.dps)} 元</span></div>`).join('') : '<div class="no-data">暂无记录（待回填）</div>'}
    </div>
    <div class="section"><h3>近5年利润增速</h3>
+     <div class="h-note">逐年归母净利润同比；中位数 ${s.avg_np_growth5 != null ? fmt.pct(s.avg_np_growth5, 1) : '—'}${s.np_growth5_mean != null ? `，均值 ${fmt.pct(s.np_growth5_mean, 1)}` : ''}</div>
      <div class="chart"><div class="zero-line"></div><div class="bars">${bars}</div></div></div>
    <div class="section"><h3>归母净利润</h3>
      <table class="pf-table"><thead><tr><th>年度</th><th>净利润</th><th>同比</th></tr></thead><tbody>${pfRows}</tbody></table></div>`;
@@ -406,4 +410,3 @@ async function loadRemaining() {
 
   if (allPromise) await allPromise;
 })();
-//（注：内容由AI生成）

@@ -15,7 +15,7 @@ const PAGE_SIZE = 30;
 
 const state = {
   all: [], indexes: [], meta: {},
-  shardSize: 100, totalShards: 0, totalCount: 0, loadedShards: 0, filled: 0, loadedAll: false,
+  shardSize: 100, totalShards: 0, totalCount: 0, loadedShards: 0, filled: 0, loadedAll: false, build: '',
   q: '', sort: 'div', page: 1, filtered: [],
   watch: new Set(JSON.parse(localStorage.getItem('ashare_watch') || '[]')),
   filters: { div: null, peBand: 'all' },
@@ -194,7 +194,8 @@ async function openDetail(code) {
 
   let deep = null;
   try {
-    const r = await fetch(`data/deep/${code}.json`);
+    const v = state.build ? `?v=${encodeURIComponent(state.build)}` : '';
+    const r = await fetch(`data/deep/${code}.json${v}`);
     if (r.ok) deep = await r.json();
   } catch (e) { /* 静态文件缺失时按未回填处理 */ }
 
@@ -320,7 +321,8 @@ window.addEventListener('popstate', () => { if (!location.hash.startsWith('#/sto
 let allPromise = null;
 
 async function fetchShard(i) {
-  const r = await fetch(`data/idx/${i}.json`, { cache: 'force-cache' });
+  const v = state.build ? `?v=${encodeURIComponent(state.build)}` : '';
+  const r = await fetch(`data/idx/${i}.json${v}`, { cache: 'force-cache' });
   if (!r.ok) throw new Error('HTTP ' + r.status);
   return r.json();
 }
@@ -364,7 +366,7 @@ async function loadRemaining() {
 (async function boot() {
   syncBadge();
   try {
-    const d = await fetch('data/idx/meta.json').then(r => {
+    const d = await fetch('data/idx/meta.json?t=' + Date.now(), { cache: 'no-store' }).then(r => {
       if (!r.ok) throw new Error('HTTP ' + r.status);
       return r.json();
     });
@@ -372,6 +374,7 @@ async function loadRemaining() {
     state.totalShards = d.shards || 0;
     state.totalCount = d.count || 0;
     state.meta = { generated_at: d.generated_at, trade_date: d.trade_date };
+    state.build = d.generated_at || d.trade_date || '';   // 数据版本：用于分片/深度 URL 破缓存
     state.indexes = d.indexes || [];
     state.all = new Array(state.totalCount);
     $('#index-bar').innerHTML = state.indexes.map(x => x.value_yi != null
@@ -403,3 +406,4 @@ async function loadRemaining() {
 
   if (allPromise) await allPromise;
 })();
+//（注：内容由AI生成）

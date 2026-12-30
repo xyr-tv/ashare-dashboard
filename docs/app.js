@@ -87,7 +87,7 @@ function card(s) {
          <div class="sub2">PB ${fmt.num(s.pb, 2)}</div></div>
        <div class="metric"><div class="k">利润增速</div>
          <div class="v ${pc(s.avg_np_growth5)}">${s.avg_np_growth5 != null ? fmt.pct(s.avg_np_growth5, 1) : '—'}</div>
-         <div class="sub2">${s.deep ? '21–25中位' : '待回填'}</div></div>
+         <div class="sub2">${s.deep ? (s.avg_np_growth5 != null ? '21–25中位' : '有效年数不足') : '待回填'}</div></div>
      </div>
    </div>
    <div class="stock-right">
@@ -203,23 +203,37 @@ async function openDetail(code) {
   // 分片里的增速由生成脚本统一按中位数现算，比其他来源更权威（老深度文件可能还是均值口径）
   if (base.avg_np_growth5 != null) s.avg_np_growth5 = base.avg_np_growth5;
   if (base.np_growth5_mean != null) s.np_growth5_mean = base.np_growth5_mean;
+  if (base.npg_valid_years != null) s.npg_valid_years = base.npg_valid_years;
   $('#d-nav-title').textContent = esc(s.name);
   const years = ['2021', '2022', '2023', '2024', '2025'];
   const yoy = s.yoy || {}, np = s.np || {}, by = s.div_by_year || {};
-  const maxAbs = Math.max(10, ...years.map(y => Math.abs(yoy[y] || 0)));
+  const nd = s.np_delta || {};
+  const delta = {};
+  years.forEach((y, i) => {
+    if (nd[y] != null) delta[y] = Number(nd[y]);
+    else if (i > 0 && np[y] != null && np[years[i - 1]] != null) delta[y] = +(np[y] - np[years[i - 1]]).toFixed(2);
+  });
+  const dVals = years.map(y => delta[y]).filter(v => v != null);
+  const maxAbs = Math.max(1, ...dVals.map(v => Math.abs(Number(v))));
   const bars = years.map((y, i) => {
-    const v = yoy[y], left = `left:${i * 20}%`;
+    const v = delta[y], left = `left:${i * 20}%`;
     if (v == null) return `<div class="bar-col" style="${left}"><span class="bar-year">${y.slice(2)}</span></div>`;
-    const h = Math.max(3, Math.abs(v) / maxAbs * 58), pos = v >= 0;
+    const num = Number(v), h = Math.max(3, Math.abs(num) / maxAbs * 58), pos = num >= 0;
     return `<div class="bar-col" style="${left};--h:${h}px">
-      <div class="bar-val ${pos ? 'pos' : 'neg'}">${v.toFixed(1)}</div>
+      <div class="bar-val ${pos ? 'pos' : 'neg'}">${num > 0 ? '+' : ''}${num.toFixed(Math.abs(num) >= 100 ? 0 : 1)}</div>
       <div class="bar ${pos ? 'pos' : 'neg'}" style="height:${h}px"></div><span class="bar-year">${y.slice(2)}</span></div>`;
   }).join('');
+  const st = s.yoy_status || {};
+  const REASON = { neg_base: '不适用', tiny_base: '微利基数', no_base: '缺上年', missing: '' };
   const pfRows = years.slice().reverse().map(y => {
-    const v = yoy[y];
-    return `<tr><td>${y}年${Math.abs(v || 0) >= 50 ? '<span class="flag">波动</span>' : ''}</td>
-      <td class="nowrap">${np[y] != null ? Number(np[y]).toFixed(2) + ' 亿' : '—'}</td>
-      <td class="nowrap ${pc(v)}" style="font-weight:700">${fmt.pct(v, 2)}</td></tr>`;
+    const lv = np[y], v = yoy[y], k = st[y] || (yoy[y] == null ? 'missing' : 'ok');
+    const loss = (lv != null && Number(lv) < 0) ? '<span class="flag">亏损</span>' : '';
+    let pct = '—', cls = '';
+    if (k === 'ok' && v != null) { pct = fmt.pct(v, 2); cls = pc(v); }
+    const why = (k !== 'ok' && REASON[k] && !loss) ? `<span class="flag">${REASON[k]}</span>` : '';
+    return `<tr><td>${y}年${loss}${why}</td>
+      <td class="nowrap">${lv != null ? Number(lv).toFixed(2) + ' 亿' : '—'}</td>
+      <td class="nowrap ${cls}" style="font-weight:700">${pct}</td></tr>`;
   }).join('');
   const yRows = years.slice().reverse().map(y => {
     const d = by[y] || {};
@@ -249,7 +263,7 @@ async function openDetail(code) {
      <div class="kpi"><div class="k">5年均股息</div><div class="v gold">${s.avg_div_yield_5y != null ? fmt.num(s.avg_div_yield_5y) + '%' : '—'}</div>
        <div class="sub">2021–2025</div></div>
      <div class="kpi"><div class="k">5年利润增速</div><div class="v ${pc(s.avg_np_growth5)}">${s.avg_np_growth5 != null ? fmt.pct(s.avg_np_growth5, 1) : '—'}</div>
-       <div class="sub">2021–2025 同比中位数</div></div>
+       <div class="sub">${s.avg_np_growth5 != null ? `有效 ${s.npg_valid_years || 0} 年·中位数` : (s.deep ? '有效年数不足' : '待回填')}</div></div>
    </div>
    ${peBlock(s.pe)}
    ${pending}
@@ -273,10 +287,13 @@ async function openDetail(code) {
      <div class="div-list-title">逐笔除息（${div5.length}）</div>
      ${div5.length ? div5.map(e => `<div class="div-item"><span class="div-date">${e.date}</span><span class="div-cash">${fmt.cash(e.dps)} 元</span></div>`).join('') : '<div class="no-data">暂无记录（待回填）</div>'}
    </div>
-   <div class="section"><h3>近5年利润增速</h3>
-     <div class="h-note">逐年归母净利润同比；中位数 ${s.avg_np_growth5 != null ? fmt.pct(s.avg_np_growth5, 1) : '—'}${s.np_growth5_mean != null ? `，均值 ${fmt.pct(s.np_growth5_mean, 1)}` : ''}</div>
+   <div class="section"><h3>近5年净利润变动</h3>
+     <div class="h-note">柱高＝当年归母净利润较上年的变动额（亿元），绿色为下降；2021 年需 2020 年数据，未回填时留空</div>
      <div class="chart"><div class="zero-line"></div><div class="bars">${bars}</div></div></div>
-   <div class="section"><h3>归母净利润</h3>
+   <div class="section"><h3>归母净利润与增速</h3>
+     <div class="h-note">${s.avg_np_growth5 != null
+        ? `有效同比 ${s.npg_valid_years || 0} 年：中位数 ${fmt.pct(s.avg_np_growth5, 1)}${s.np_growth5_mean != null ? `，均值 ${fmt.pct(s.np_growth5_mean, 1)}` : ''}（负基期与微利基期已剔除）`
+        : `有效同比 ${s.npg_valid_years || 0} 年，不足 3 年，增速不适用（看金额变动）`}</div>
      <table class="pf-table"><thead><tr><th>年度</th><th>净利润</th><th>同比</th></tr></thead><tbody>${pfRows}</tbody></table></div>`;
 }
 const hideDetail = () => { $('#detail').classList.remove('open'); state.current = null; };

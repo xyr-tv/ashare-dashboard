@@ -24,7 +24,19 @@ except ImportError:  # 允许仅跑基础行情时延迟报错
 UA = {"User-Agent": "Mozilla/5.0", "Referer": "https://finance.sina.com.cn"}
 SINA = ("https://vip.stock.finance.sina.com.cn/quotes_service/api/"
         "json_v2.php/Market_Center.")
-YEARS = ["2021", "2022", "2023", "2024", "2025"]
+def window_years(today=None):
+    """五年窗口 = 最近一个「有年报」的年度往前数 5 年。
+
+    5 月起视为上一年年报已披露完（A股年报 4 月底收官），窗口含上一年；
+    1–4 月仍沿用前两年，避免把还没披露的年度算进分母。
+    """
+    t = today or dt.date.today()
+    end = t.year - 1 if t.month >= 5 else t.year - 2
+    return [str(y) for y in range(end - 4, end + 1)]
+
+
+YEARS = window_years()          # 例：2026-12 → ["2021".."2025"]；2027-05 → ["2022".."2026"]
+BASE_YEAR = str(int(YEARS[0]) - 1)   # 窗口前一年，用于首年变动额与 CAGR 基期
 YEAR_COLS = {y: f"{y}1231" for y in YEARS}
 
 
@@ -167,17 +179,18 @@ def _f(x):
 
 
 def np_2020_only(code):
-    """只取 2020 年归母净利润（亿元）——用于给已存在的老深度补基期，让 2021 年能有变动额。"""
+    """只取「窗口前一年」的归母净利润（亿元）——补基期用，让窗口首年能算出变动额。"""
     try:
         df = ak.stock_financial_abstract(symbol=code)
     except Exception:
         return None
-    if "20201231" not in df.columns:
+    base_col = f"{BASE_YEAR}1231"
+    if base_col not in df.columns:
         return None
     hit = df[df["指标"].astype(str).str.strip() == "归母净利润"]
     if hit.empty:
         return None
-    v = _f(hit.iloc[0].get("20201231"))
+    v = _f(hit.iloc[0].get(base_col))
     return round(v / 1e8, 2) if v is not None else None
 
 
@@ -192,20 +205,21 @@ def _profit(code):
     res = {"np_yi": {}, "yoy": {}, "cagr5": None, "avg_np_growth5": None,
            "np_growth5_mean": None, "npg_valid_years": 0, "np_delta": {},
            "yoy_status": {}}
-    np2020 = None
+    np_base = None
     if np_r is not None:
         for y, col in YEAR_COLS.items():
             if col in df.columns:
                 v = _f(np_r.get(col))
                 res["np_yi"][y] = round(v / 1e8, 2) if v is not None else None
-        if "20201231" in df.columns:
-            v = _f(np_r.get("20201231"))
-            np2020 = round(v / 1e8, 2) if v is not None else None
+        base_col = f"{BASE_YEAR}1231"
+        if base_col in df.columns:
+            v = _f(np_r.get(base_col))
+            np_base = round(v / 1e8, 2) if v is not None else None
     if yoy_r is not None:
         for y, col in YEAR_COLS.items():
             if col in df.columns:
                 res["yoy"][y] = _f(yoy_r.get(col))
-    end, start = res["np_yi"].get("2025"), np2020
+    end, start = res["np_yi"].get(YEARS[-1]), np_base
     if end and start and start > 0 and end > 0:
         res["cagr5"] = round(((end / start) ** 0.2 - 1) * 100, 2)
     # 五年利润增速：仅取有效同比（正基期、非微利）的中位数；不足 3 年不出数
@@ -216,15 +230,16 @@ def _profit(code):
     res["yoy_status"] = yoy_status(res["yoy"], res["np_yi"])
     # 逐年净利润变动额（亿元）：详情页展示"实际值"，2021 需 2020 作基期
     delta = {}
-    prev = np2020
+    prev = np_base
     for y in YEARS:
         cur = res["np_yi"].get(y)
         if cur is not None and prev is not None:
             delta[y] = round(cur - prev, 2)
         prev = cur if cur is not None else prev
     res["np_delta"] = delta
-    if np2020 is not None:
-        res["np_2020"] = np2020
+    res["base_year"] = BASE_YEAR
+    if np_base is not None:
+        res["np_2020"] = np_base      # 兼容旧字段名；实际含义是「窗口前一年基期」
     return res
 
 
@@ -304,7 +319,7 @@ def _dividends(code, price, today=None):
 
 def _year_end_close(code):
     h = ak.stock_zh_a_hist_sina(symbol=prefix(code) + code,
-                                start_date="20210101", end_date="20251231")
+                                start_date=f"{YEARS[0]}0101", end_date=f"{YEARS[-1]}1231")
     if h is None or h.empty:
         return {}
     h = h.copy()
@@ -350,7 +365,7 @@ def fetch_detail(code, price=None, mcap_yi=None):
     """聚合单只股票深度数据；任一子源失败不影响其他字段。
 
     5 年平均股息率口径（现价 + 分红总额）：
-        avg = (Σ_{2021..2025} 现金分红总额 / 5) / 当前总市值
+        avg = (Σ_{窗口5年} 现金分红总额 / 5) / 当前总市值
     分红总额取「每10股派息 / 10 × 除息时总股本」，避免送转造成的每股口径漂移；
     同时保留年末价口径 avg_div_yield_5y_ye 作为历史对照。
     """

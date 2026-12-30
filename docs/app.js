@@ -22,6 +22,11 @@ const state = {
   temp: { div: null, peBand: 'all' },
   current: null
 };
+const DEF_YEARS = ['2021', '2022', '2023', '2024', '2025'];
+const winYears = () => (state.window && Array.isArray(state.window.years) && state.window.years.length === 5)
+  ? state.window.years : DEF_YEARS;
+const winBase = () => (state.window && state.window.base_year) || String(Number(winYears()[0]) - 1);
+
 const saveW = () => localStorage.setItem('ashare_watch', JSON.stringify([...state.watch]));
 
 /* ---------- 本地筛选 / 排序 / 分页 ---------- */
@@ -87,7 +92,7 @@ function card(s) {
          <div class="sub2">PB ${fmt.num(s.pb, 2)}</div></div>
        <div class="metric"><div class="k">利润增速</div>
          <div class="v ${pc(s.avg_np_growth5)}">${s.avg_np_growth5 != null ? fmt.pct(s.avg_np_growth5, 1) : '—'}</div>
-         <div class="sub2">${s.deep ? (s.avg_np_growth5 != null ? '21–25中位' : '有效年数不足') : '待回填'}</div></div>
+         <div class="sub2">${s.deep ? (s.avg_np_growth5 != null ? `${winYears()[0].slice(2)}–${winYears()[4].slice(2)}中位` : '有效年数不足') : '待回填'}</div></div>
      </div>
    </div>
    <div class="stock-right">
@@ -205,12 +210,15 @@ async function openDetail(code) {
   if (base.np_growth5_mean != null) s.np_growth5_mean = base.np_growth5_mean;
   if (base.npg_valid_years != null) s.npg_valid_years = base.npg_valid_years;
   $('#d-nav-title').textContent = esc(s.name);
-  const years = ['2021', '2022', '2023', '2024', '2025'];
+  const years = winYears();
+  const BASEY = winBase();
+  const WIN_TXT = `${years[0]}–${years[4]}`;
   const yoy = s.yoy || {}, np = s.np || {}, by = s.div_by_year || {};
   const nd = s.np_delta || {};
   const delta = {};
   years.forEach((y, i) => {
     if (nd[y] != null) delta[y] = Number(nd[y]);
+    else if (i === 0 && np[y] != null && np[BASEY] != null) delta[y] = +(np[y] - np[BASEY]).toFixed(2);
     else if (i > 0 && np[y] != null && np[years[i - 1]] != null) delta[y] = +(np[y] - np[years[i - 1]]).toFixed(2);
   });
   const dVals = years.map(y => delta[y]).filter(v => v != null);
@@ -245,8 +253,9 @@ async function openDetail(code) {
   const p = s.profile || {};
   const site = (p.website || '').replace(/^https?:\/\//, '');
   const introLong = (p.intro || '').length > 120;
-  const warn = Math.abs(yoy['2025'] || 0) >= 50 ? `<div class="notice"><div class="t">⚠ 数据波动提示</div>
-    <p>第三方源显示 2025 年同比 ${fmt.pct(yoy['2025'], 2)}，可能存在口径错位，请以公司年报为准。</p></div>` : '';
+  const lastY = years[years.length - 1];
+  const warn = Math.abs(yoy[lastY] || 0) >= 50 ? `<div class="notice"><div class="t">⚠ 数据波动提示</div>
+    <p>第三方源显示 ${lastY} 年同比 ${fmt.pct(yoy[lastY], 2)}，可能存在口径错位，请以公司年报为准。</p></div>` : '';
   const pending = deep ? '' : `<div class="notice"><div class="t">⏳ 深度数据排队中</div>
     <p>该股票的近5年分红、利润、公司简介与 PE 历史尚未包含在当前批次。云端任务按市值分批回填；可在 GitHub Actions 手动触发并填入代码优先更新。</p></div>`;
 
@@ -261,7 +270,7 @@ async function openDetail(code) {
      <div class="kpi"><div class="k">股息TTM</div><div class="v gold">${s.div_yield_ttm != null ? fmt.num(s.div_yield_ttm) + '%' : '—'}</div>
        <div class="sub">每股 ${s.dps_ttm != null ? fmt.cash(s.dps_ttm) : '—'}</div></div>
      <div class="kpi"><div class="k">5年均股息</div><div class="v gold">${s.avg_div_yield_5y != null ? fmt.num(s.avg_div_yield_5y) + '%' : '—'}</div>
-       <div class="sub">2021–2025</div></div>
+       <div class="sub">${WIN_TXT}</div></div>
      <div class="kpi"><div class="k">5年利润增速</div><div class="v ${pc(s.avg_np_growth5)}">${s.avg_np_growth5 != null ? fmt.pct(s.avg_np_growth5, 1) : '—'}</div>
        <div class="sub">${s.avg_np_growth5 != null ? `有效 ${s.npg_valid_years || 0} 年·中位数` : (s.deep ? '有效年数不足' : '待回填')}</div></div>
    </div>
@@ -288,7 +297,7 @@ async function openDetail(code) {
      ${div5.length ? div5.map(e => `<div class="div-item"><span class="div-date">${e.date}</span><span class="div-cash">${fmt.cash(e.dps)} 元</span></div>`).join('') : '<div class="no-data">暂无记录（待回填）</div>'}
    </div>
    <div class="section"><h3>近5年净利润变动</h3>
-     <div class="h-note">柱高＝当年归母净利润较上年的变动额（亿元），绿色为下降；2021 年需 2020 年数据，未回填时留空</div>
+     <div class="h-note">柱高＝当年归母净利润较上年的变动额（亿元），绿色为下降；${years[0]} 年需 ${BASEY} 年数据，未回填时留空</div>
      <div class="chart"><div class="zero-line"></div><div class="bars">${bars}</div></div></div>
    <div class="section"><h3>归母净利润与增速</h3>
      <div class="h-note">${s.avg_np_growth5 != null
@@ -395,6 +404,7 @@ async function loadRemaining() {
     state.totalShards = d.shards || 0;
     state.totalCount = d.count || 0;
     state.meta = { generated_at: d.generated_at, trade_date: d.trade_date };
+    state.window = d.window || null;
     state.build = d.generated_at || d.trade_date || '';   // 数据版本：用于分片/深度 URL 破缓存
     state.indexes = d.indexes || [];
     state.all = new Array(state.totalCount);

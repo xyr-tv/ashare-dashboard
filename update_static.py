@@ -235,6 +235,8 @@ def write_shards(index_obj: dict) -> int:
     meta = {
         "generated_at": index_obj.get("generated_at"),
         "trade_date": index_obj.get("trade_date"),
+        "window": index_obj.get("window") or {"years": fetchers.YEARS,
+                                              "base_year": fetchers.BASE_YEAR},
         "count": len(stocks),
         "indexes": index_obj.get("indexes") or [],
         "shard_size": SHARD_SIZE,
@@ -253,7 +255,8 @@ def backfill_base2020(limit: int, deep_cache: dict):
     if limit <= 0:
         return 0
     todo = [c for c, d in deep_cache.items()
-            if d.get("np_2020") is None and (d.get("np") or {}).get("2020") is None]
+            if d.get("np_2020") is None
+            and (d.get("np") or {}).get(fetchers.BASE_YEAR) is None]
     todo.sort(key=lambda c: deep_cache[c].get("updated_at") or "")
     todo = todo[:limit]
     if not todo:
@@ -270,7 +273,8 @@ def backfill_base2020(limit: int, deep_cache: dict):
                 continue
             d = deep_cache[code]
             d["np_2020"] = v
-            d.setdefault("np", {})["2020"] = v
+            d["base_year"] = fetchers.BASE_YEAR
+            d.setdefault("np", {})[fetchers.BASE_YEAR] = v
             med, mean, nval = fetchers.np_growth_stats(d.get("yoy"), d.get("np"))
             d["avg_np_growth5"] = med
             d["np_growth5_mean"] = mean
@@ -345,6 +349,7 @@ def update_online(args):
         "generated_at": now_str(),
         "trade_date": last_weekday(),
         "count": len(stocks),
+        "window": {"years": fetchers.YEARS, "base_year": fetchers.BASE_YEAR},
         "indexes": indexes,
         "stocks": stocks,
     }

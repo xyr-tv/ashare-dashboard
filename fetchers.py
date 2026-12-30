@@ -112,19 +112,48 @@ def turnover_card(raw):
 
 
 # ---------------- 深度数据 ----------------
-def np_growth_stats(yoy: dict):
-    """2021–2025 各年同比 → (中位数, 均值)。中位数对单年异常更稳健。"""
-    ys = []
+MIN_VALID_YEARS = 3      # 有效同比少于 3 年不出数（中位数会退化成单点或插值）
+TINY_BASE_RATIO = 0.10   # 基期净利润不足五年峰值 10% 视为微利，该年同比剔除（防止 1 亿出头放大成几千%）
+
+
+def yoy_status(yoy: dict, np: dict = None) -> dict:
+    """逐年年同比的有效性：ok / neg_base（基期亏损）/ tiny_base（微利基数）/ no_base（缺基期）/ missing。"""
+    yoy = yoy or {}
+    np = np or {}
+    peak = max([float(v) for v in np.values() if v is not None and float(v) > 0] or [0.0])
+    out = {}
     for y in YEARS:
-        v = (yoy or {}).get(y)
-        if v is not None:
-            ys.append(float(v))
-    if not ys:
-        return None, None
-    ys.sort()
+        v = yoy.get(y)
+        if v is None:
+            out[y] = "missing"
+            continue
+        if not np:
+            out[y] = "ok"
+            continue
+        base = np.get(str(int(y) - 1))
+        if base is None:
+            out[y] = "no_base"
+        elif float(base) <= 0:
+            out[y] = "neg_base"
+        elif peak > 0 and float(base) < peak * TINY_BASE_RATIO:
+            out[y] = "tiny_base"
+        else:
+            out[y] = "ok"
+    return out
+
+
+def np_growth_stats(yoy: dict, np: dict = None):
+    """五年同比 → (中位数, 均值, 有效年数)，只统计有效年。不足 MIN_VALID_YEARS 时前两项为 None。"""
+    st = yoy_status(yoy, np)
+    ys = sorted(float(yoy[y]) for y, k in st.items() if k == "ok" and yoy.get(y) is not None)
     n = len(ys)
+    if n == 0:
+        return None, None, 0
     med = ys[n // 2] if n % 2 else (ys[n // 2 - 1] + ys[n // 2]) / 2
-    return round(med, 2), round(sum(ys) / n, 2)
+    mean = sum(ys) / n
+    if n < MIN_VALID_YEARS:
+        return None, None, n
+    return round(med, 2), round(mean, 2), n
 
 
 def _f(x):
@@ -137,6 +166,21 @@ def _f(x):
         return None
 
 
+def np_2020_only(code):
+    """只取 2020 年归母净利润（亿元）——用于给已存在的老深度补基期，让 2021 年能有变动额。"""
+    try:
+        df = ak.stock_financial_abstract(symbol=code)
+    except Exception:
+        return None
+    if "20201231" not in df.columns:
+        return None
+    hit = df[df["指标"].astype(str).str.strip() == "归母净利润"]
+    if hit.empty:
+        return None
+    v = _f(hit.iloc[0].get("20201231"))
+    return round(v / 1e8, 2) if v is not None else None
+
+
 def _profit(code):
     df = ak.stock_financial_abstract(symbol=code)
 
@@ -146,7 +190,8 @@ def _profit(code):
 
     np_r, yoy_r = row("归母净利润"), row("归属母公司净利润增长率")
     res = {"np_yi": {}, "yoy": {}, "cagr5": None, "avg_np_growth5": None,
-           "np_growth5_mean": None}
+           "np_growth5_mean": None, "npg_valid_years": 0, "np_delta": {},
+           "yoy_status": {}}
     np2020 = None
     if np_r is not None:
         for y, col in YEAR_COLS.items():
@@ -163,10 +208,23 @@ def _profit(code):
     end, start = res["np_yi"].get("2025"), np2020
     if end and start and start > 0 and end > 0:
         res["cagr5"] = round(((end / start) ** 0.2 - 1) * 100, 2)
-    # 五年利润增速：2021–2025 各年同比的中位数（均值为对照，仅留档）
-    med, avg = np_growth_stats(res["yoy"])
+    # 五年利润增速：仅取有效同比（正基期、非微利）的中位数；不足 3 年不出数
+    med, avg, n = np_growth_stats(res["yoy"], res["np_yi"])
     res["avg_np_growth5"] = med
     res["np_growth5_mean"] = avg
+    res["npg_valid_years"] = n
+    res["yoy_status"] = yoy_status(res["yoy"], res["np_yi"])
+    # 逐年净利润变动额（亿元）：详情页展示"实际值"，2021 需 2020 作基期
+    delta = {}
+    prev = np2020
+    for y in YEARS:
+        cur = res["np_yi"].get(y)
+        if cur is not None and prev is not None:
+            delta[y] = round(cur - prev, 2)
+        prev = cur if cur is not None else prev
+    res["np_delta"] = delta
+    if np2020 is not None:
+        res["np_2020"] = np2020
     return res
 
 
@@ -300,6 +358,7 @@ def fetch_detail(code, price=None, mcap_yi=None):
         price = _latest_price(code)
     result = {"pe_ttm": None, "np_yi": {}, "yoy": {}, "cagr5": None,
               "avg_np_growth5": None, "np_growth5_mean": None,
+              "npg_valid_years": 0, "np_delta": {}, "yoy_status": {},
               "div_yield": None, "dps_ttm": None, "div_events": [],
               "dividends_5y": [], "dps_5y_total": None, "div_by_year": {},
               "avg_div_yield_5y": None, "avg_div_yield_5y_ye": None,

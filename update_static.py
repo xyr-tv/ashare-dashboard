@@ -186,13 +186,35 @@ def build_index_records(basic_rows, deep_map):
                          "cagr5", "div5y_total_yi")})
             # 五年利润增速一律按逐年同比的中位数现算：
             # 老库里的 avg_np_growth5 可能是均值口径，切中位数后不必重抓全体深度数据
-            med, mean = fetchers.np_growth_stats(deep.get("yoy"))
-            rec["avg_np_growth5"] = med if med is not None else deep.get("avg_np_growth5")
-            rec["np_growth5_mean"] = mean if mean is not None else deep.get("np_growth5_mean")
+            med, mean, nval = fetchers.np_growth_stats(deep.get("yoy"), deep.get("np"))
+            rec["avg_np_growth5"] = med
+            rec["np_growth5_mean"] = mean
+            rec["npg_valid_years"] = nval
+            rec["np_delta"] = np_delta(deep)
+            rec["yoy_status"] = (deep.get("yoy_status")
+                                 or fetchers.yoy_status(deep.get("yoy"), deep.get("np")))
             rec["deep"] = True
             rec["detail_updated_at"] = deep.get("updated_at")
         records.append(rec)
     return records
+
+
+def np_delta(deep: dict) -> dict:
+    """逐年归母净利润变动额（亿元）。2021 年需 2020 年作基期，缺则当年留空。"""
+    if not deep:
+        return {}
+    if deep.get("np_delta"):
+        return deep["np_delta"]
+    npv = deep.get("np") or {}
+    prev = deep.get("np_2020")
+    out = {}
+    for y in ("2021", "2022", "2023", "2024", "2025"):
+        cur = npv.get(y)
+        if cur is not None and prev is not None:
+            out[y] = round(float(cur) - float(prev), 2)
+        if cur is not None:
+            prev = cur
+    return out
 
 
 def depth_key(rec):
@@ -224,6 +246,45 @@ def write_shards(index_obj: dict) -> int:
     if legacy.exists():
         legacy.unlink()
     return shards
+
+
+def backfill_base2020(limit: int, deep_cache: dict):
+    """老深度里没有 2020 年净利润的，补抓一个基期值，顺带补齐 np_delta / 有效年数。"""
+    if limit <= 0:
+        return 0
+    todo = [c for c, d in deep_cache.items()
+            if d.get("np_2020") is None and (d.get("np") or {}).get("2020") is None]
+    todo.sort(key=lambda c: deep_cache[c].get("updated_at") or "")
+    todo = todo[:limit]
+    if not todo:
+        print(">> 2020 基期已齐全，无需补抓", flush=True)
+        return 0
+    print(f">> 补 2020 基期 {len(todo)} 只 ...", flush=True)
+    done = 0
+    for i, code in enumerate(todo, 1):
+        try:
+            v = fetchers.np_2020_only(code)
+            time.sleep(0.25)
+            if v is None:
+                print(f"[{i}/{len(todo)}] {code} 无 2020 年报数据", flush=True)
+                continue
+            d = deep_cache[code]
+            d["np_2020"] = v
+            d.setdefault("np", {})["2020"] = v
+            med, mean, nval = fetchers.np_growth_stats(d.get("yoy"), d.get("np"))
+            d["avg_np_growth5"] = med
+            d["np_growth5_mean"] = mean
+            d["npg_valid_years"] = nval
+            d["np_delta"] = np_delta(d)
+            d["yoy_status"] = fetchers.yoy_status(d.get("yoy"), d.get("np"))
+            atomic_write_json(DEEP_DIR / f"{code}.json", d)
+            done += 1
+            if i % 20 == 0 or i == len(todo):
+                print(f"[{i}/{len(todo)}] 已补 {done} 只（{code} 2020={v} 亿）", flush=True)
+        except Exception as e:  # noqa
+            print(f"[{i}/{len(todo)}] {code} 补基期失败: {type(e).__name__}", flush=True)
+    print(f">> 补基期完成 {done}/{len(todo)}", flush=True)
+    return done
 
 
 def update_online(args):
@@ -266,6 +327,9 @@ def update_online(args):
             except Exception as e:  # noqa
                 print(f"[{i}/{len(codes)}] {code} 失败: {type(e).__name__} {str(e)[:100]}",
                       flush=True)
+
+    if not args.basic_only:
+        backfill_base2020(getattr(args, "base_limit", 0), deep_cache)
 
     indexes = []
     try:
@@ -363,6 +427,8 @@ def main():
     ap.add_argument("--detail-limit", type=int, default=120)
     ap.add_argument("--codes", default="")
     ap.add_argument("--basic-only", action="store_true")
+    ap.add_argument("--base-limit", type=int, default=600,
+                    help="每次补抓 2020 年基期的只数上限（0=不补；--basic-only 时无效）")
     ap.add_argument("--from-sqlite", default="")
     args = ap.parse_args()
     if args.from_sqlite:
